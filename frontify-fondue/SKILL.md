@@ -209,6 +209,7 @@ Rules:
 - Prefer `themeable: true` tokens for any user-facing surface so dark mode and theming work out of the box.
 - Colour roles are not brand colours: `primary` is the neutral high-contrast foreground, `surface` the background. Default text is `primary` on `surface` (`tw-text-primary tw-bg-surface`); muted text is `secondary`. `*-on-<role>` colours only go on top of the matching `<role>` fill — e.g. `secondary-on-secondary` on `surface` is white on white.
 - Prefer the Tailwind class when the project uses `@frontify/fondue/tokens/tailwind`; prefer the CSS variable otherwise.
+- **In a Content Block, use token CSS variables in `*.module.css`** (e.g. `color: var(--color-primary-default)`, inside a `ThemeProvider`). The block template has no Tailwind build, so `tw-` classes generate no CSS and fail silently unless you add Tailwind yourself. See `../frontify-custom-block/SKILL.md` § CSS scoping.
 - For typography, recommend the **utility class** — not raw font-size / line-height / weight tokens.
 - Never invent token ids. If `tokens.get(id)` returns `undefined`, search again.
 - If the design calls for a value with no matching token, surface that explicitly — don't silently hardcode. The right answer is usually a token the user didn't know existed.

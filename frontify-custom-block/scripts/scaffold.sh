@@ -96,7 +96,7 @@ info "npx $(npx --version)"
 heading "Scaffolding Content Block"
 
 echo "  Running: npx @frontify/frontify-cli@latest create"
-echo "  Answer the prompts to configure your block name, etc."
+echo "  Enter a name, then choose Block as the type (the default is App)."
 echo
 
 # Capture the directory created by the CLI so we can cd into it for npm install.

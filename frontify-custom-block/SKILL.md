@@ -432,9 +432,10 @@ This is observed host behaviour, not a guarantee. If you add Tailwind or plain C
 want your own scoping, Frontify's blocks use a PostCSS helper; see guideline-blocks
 [`docs/styling.md`](https://github.com/Frontify/guideline-blocks/blob/main/docs/styling.md) and
 `postcss/scope.js`. It scopes only `:root`, class-less selectors and `tw-` classes, so Tailwind
-needs `prefix: 'tw-'`. In this project the config must be `.cjs` (the template is
-`"type": "module"`), and the scope class must be set literally on the block root and on
-`ThemeProvider className`.
+needs `prefix: 'tw-'`. The template is `"type": "module"`, so the config and the helper must
+both be CommonJS files ending in `.cjs` (`postcss.config.cjs`, `postcss/scope.cjs`), and the
+helper needs `postcss-selector-parser` installed. Set the scope class literally on the block root
+and on `ThemeProvider className`.
 
 ---
 

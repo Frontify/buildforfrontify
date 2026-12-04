@@ -63,7 +63,6 @@ what is genuinely unclear.
 | What should editors be able to configure in the sidebar? | Drives the settings schema — types, sections, defaults |
 | Does the block show assets from the Frontify DAM? | If yes: add `assetInput` setting + `useBlockAssets` hook |
 | Should the block behave differently in edit vs. view mode? | If yes: use `useEditorState` to branch the UI |
-| CSS preference: Tailwind, CSS Modules, or none? | Passed to the CLI prompt; affects `postcss.config.js` |
 
 Once you have enough context, proceed directly to scaffolding and code — don't ask
 for confirmation on every detail.
@@ -95,8 +94,10 @@ templates when there is no TTY:
 npx @frontify/frontify-cli@latest create
 ```
 
-This launches an interactive prompt that asks for a name, CSS framework preference (Tailwind,
-CSS Modules, or none), and other options. It then generates the full project.
+This launches an interactive prompt. Enter a name, then choose **Block** as the type (the type
+prompt comes right after the name and defaults to App, so pressing Enter through the prompts
+scaffolds an App). It then generates the full project. Blocks are always scaffolded with CSS
+Modules. If the CLI still asks for a styling framework (6.4.4 and older), choose **CSS Modules**.
 
 Or use the `scripts/scaffold.sh` helper in this skill directory, which wraps the CLI call with
 prerequisite checking and prints helpful next steps:
@@ -109,22 +110,19 @@ Both are interactive and need a TTY. When one is available, prefer them.
 
 ### Scaffold a new block: non-interactive (agent / CI)
 
-The `create` prompts can't be driven without a TTY (there are no flags for name or styling). In a
-sandbox, container, or CI agent, copy the CLI's own project templates instead. They are the
-canonical, tool-maintained source and ship inside the installed `@frontify/frontify-cli` package,
-one per styling choice:
+The `create` prompts can't be driven without a TTY (there are no flags for name or type). In a
+sandbox, container, or CI agent, copy the CLI's own project template instead. It is the
+canonical, tool-maintained source and ships inside the installed `@frontify/frontify-cli` package:
 
-- `templates/content-block-tailwind/`
-- `templates/content-block-css/`
 - `templates/content-block-css-modules/`
 
 Install the CLI locally so the path exists (don't rely on the `npx` cache, its path changes), then
-copy the template that matches the styling choice:
+copy the template:
 
 ```bash
 mkdir -p /tmp/frontify-cli && cd /tmp/frontify-cli && npm init -y >/dev/null
 npm i @frontify/frontify-cli
-cp -R node_modules/@frontify/frontify-cli/templates/content-block-css <path>/<block-name>
+cp -R node_modules/@frontify/frontify-cli/templates/content-block-css-modules <path>/<block-name>
 ```
 
 Then, in the new project:
@@ -196,15 +194,19 @@ What the CLI generates, for orientation only — not a template to recreate by h
 my-block/
 ├── manifest.json       # Marketplace metadata (appId, settingsSchema)
 ├── package.json        # Dependencies and npm scripts
-├── tsconfig.json       # TypeScript config
-├── postcss.config.js   # CSS pipeline (varies by CSS option chosen)
-├── tailwind.config.js  # Only present if Tailwind was selected
-├── cssModule.d.ts      # Only present if CSS Modules was selected
+├── pnpm-workspace.yaml # pnpm settings
+├── tsconfig.json       # TypeScript config (references tsconfig.node.json)
+├── tsconfig.node.json  # TypeScript config for tooling files
+├── eslint.config.mjs   # Lint config (needed by `npm run lint`)
+├── .prettierrc         # Formatting rules
+├── .gitignore
 ├── README.md
 └── src/
-    ├── index.ts        # Entry point — exports defineBlock({ block, settings })
-    ├── Block.tsx       # React component that renders in the Guideline
-    └── settings.ts     # Sidebar settings schema — defineSettings({...})
+    ├── index.ts            # Entry point — exports defineBlock({ block, settings })
+    ├── Block.tsx           # React component that renders in the Guideline
+    ├── settings.ts         # Sidebar settings schema — defineSettings({...})
+    ├── style.module.css    # CSS Modules stylesheet
+    └── cssModule.d.ts      # Type declarations for *.module.css imports
 ```
 
 After generation, install dependencies:
@@ -217,7 +219,7 @@ npm install
 ### Verify the scaffold succeeded
 
 ```bash
-npm run build     # Should exit 0 with no TypeScript errors
+npm run typecheck   # tsc --noEmit; should exit 0 with no TypeScript errors
 ```
 
 ---
@@ -371,7 +373,7 @@ all setting types, lifecycle hooks, and constraint details.
 
 The scaffold does not include a pre-wired unit test setup. For a typical block:
 
-1. **TypeScript compile check** — `npm run build` catches type errors; run it after
+1. **TypeScript compile check** — `npm run typecheck` catches type errors; run it after
    any significant change.
 2. **Live preview** — Start the dev server (`npm run serve`) and interact with the
    block in a real Frontify Guidelines page. This is the primary way to verify
@@ -399,40 +401,45 @@ The scaffold does not include a pre-wired unit test setup. For a typical block:
 
 ## CSS scoping
 
-All CSS in a Content Block **must be scoped** to a unique root class to avoid leaking
-styles into other blocks or the surrounding Guidelines page. This is a hard requirement
-for Marketplace blocks and strongly recommended for private ones.
+A block's styles must not leak into other blocks or the surrounding Guidelines page. A unique
+root class is not required.
 
-1. Wrap the block output in a root element with a unique class:
+1. Use CSS Modules (`*.module.css`), as the template does. Class names are hashed, so they can't
+   leak. The template's `style.module.css` only defines `.text`, so use `style.text` or add the
+   class first. A missing class passes `npm run typecheck` but is `undefined` at runtime.
    ```tsx
+   import style from './style.module.css';
+
    export const ContentBlock = ({ appBridge }: BlockProps) => (
-       <div className="my-block">
-           {/* content */}
-       </div>
+       <div className={style.text}>{/* content */}</div>
    );
    ```
 
-2. Use the PostCSS scope helper to automatically prefix all CSS:
-   ```js
-   // postcss.config.js
-   module.exports = {
-       plugins: [
-           require('./postcss/scope.js')({ scope: '.my-block' }),
-           require('tailwindcss'),
-           require('autoprefixer'),
-       ],
-   };
-   ```
-   The scope.js helper is at https://github.com/Frontify/guideline-blocks/blob/main/postcss/scope.js
+2. Don't write global selectors (`body`, `html`, `:root`, bare element selectors) in the block's CSS.
 
-   If you choose anything other than Tailwind, you are responsible for ensuring that
-   all styles are properly scoped to the block's root element.
+3. **A block that uses Fondue components imports `@frontify/fondue/components/styles` and wraps
+   its tree in `ThemeProvider`**, as Fondue's Setup guide says (see `../frontify-fondue/SKILL.md`).
+   Fondue is bundled into the block and its components don't load their own CSS. Without the
+   import, the block depends on the host running the same Fondue version and renders unstyled
+   when it doesn't.
 
-3. **Do not import global Fondue styles** (e.g. `@frontify/fondue/components/styles`)
-   from inside a Content Block. The Frontify host already provides the Fondue styling
-   context — re-importing it at the block level leaks unscoped CSS into the surrounding
-   Guidelines page. Tailwind is safe because it is processed through the PostCSS scope
-   pipeline and all generated classes are prefixed with the block root class.
+Imported stylesheets (Fondue, the RTE, `@frontify/guideline-blocks-settings`) are plain global CSS
+in `dist/style.css`; CSS Modules doesn't cover them. On deploy, the host confines a block's CSS
+with `@scope`, so they don't reach the page. Two consequences:
+
+- `:root`, `html` and `body` rules match nothing inside that scope, so a deployed block gets the
+  host's token values, not the ones it bundles.
+- `frontify-cli serve` loads the block without that wrapper, so imported preflight styles do reach
+  the page during local development.
+
+This is observed host behaviour, not a guarantee. If you add Tailwind or plain CSS by hand and
+want your own scoping, Frontify's blocks use a PostCSS helper; see guideline-blocks
+[`docs/styling.md`](https://github.com/Frontify/guideline-blocks/blob/main/docs/styling.md) and
+`postcss/scope.js`. It scopes only `:root`, class-less selectors and `tw-` classes, so Tailwind
+needs `prefix: 'tw-'`. The template is `"type": "module"`, so the config and the helper must
+both be CommonJS files ending in `.cjs` (`postcss.config.cjs`, `postcss/scope.cjs`), and the
+helper needs `postcss-selector-parser` installed. Set the scope class literally on the block root
+and on `ThemeProvider className`.
 
 ---
 

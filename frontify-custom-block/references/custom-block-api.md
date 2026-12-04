@@ -580,7 +580,7 @@ appBridge.dispatch({
 | **External HTTP** | Plain `fetch()` is fine for public/no-auth endpoints. Credentialed third-party calls require a server-side proxy |
 | **GraphQL** | `AppBridgeBlock` has **no** GraphQL method (verified in app-bridge 3.12.10 and 4.0.0-alpha.69). `executeGraphql` and its variants are App-only (`@frontify/app-bridge-app`); don't copy them into a block. Read data through the hooks in §5. If a block needs data they don't cover (e.g. "newest assets in library X"), tell the user and agree an alternative: let the editor choose assets (`assetInput` / `useAssetChooser`), build an App instead, or use your own backend |
 | **Deprecated bridge methods** | Check a method's JSDoc in `node_modules/@frontify/app-bridge/dist/AppBridgeBlock.d.ts` for `@deprecated` before using it. `getBlockId()` is deprecated and threw in a real block; use `appBridge.context('blockId').get()` |
-| **CSS scoping** | All styles must be scoped to a unique root class — especially required for Marketplace blocks |
+| **CSS scoping** | Styles must not leak outside the block — especially required for Marketplace blocks. CSS Modules (the template default) covers the block's own styles; the host scopes the CSS of a deployed block. See SKILL.md § CSS scoping |
 | **Node version** | Build tooling requires Node 22.14+ |
 | **TypeScript** | All block code must be TypeScript (`tsconfig.json` is part of the scaffold) |
 | **Browser compatibility** | Targets the same browsers Frontify supports; check the generated `package.json` for the browserslist config |

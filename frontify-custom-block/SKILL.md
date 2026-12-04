@@ -97,7 +97,7 @@ npx @frontify/frontify-cli@latest create
 This launches an interactive prompt. Enter a name, then choose **Block** as the type (the type
 prompt comes right after the name and defaults to App, so pressing Enter through the prompts
 scaffolds an App). It then generates the full project. Blocks are always scaffolded with CSS
-Modules; there is no styling prompt for blocks.
+Modules. If the CLI still asks for a styling framework (6.4.4 and older), choose **CSS Modules**.
 
 Or use the `scripts/scaffold.sh` helper in this skill directory, which wraps the CLI call with
 prerequisite checking and prints helpful next steps:

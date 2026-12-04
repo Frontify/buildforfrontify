@@ -97,6 +97,7 @@ heading "Scaffolding Content Block"
 
 echo "  Running: npx @frontify/frontify-cli@latest create"
 echo "  Enter a name, then choose Block as the type (the default is App)."
+echo "  If asked for a styling framework (CLI 6.4.4 and older), choose CSS Modules."
 echo
 
 # Capture the directory created by the CLI so we can cd into it for npm install.

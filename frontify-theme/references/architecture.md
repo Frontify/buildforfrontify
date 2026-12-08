@@ -142,7 +142,11 @@ const { templateSettings, templateAssets } = useSettings<MyTemplateSettings>(app
 
 Setting keys in `templateSettings` and `templateAssets` correspond 1:1 to the `id` fields of your setting blocks. If you have a setting block with `id: 'logoAsset'`, the uploaded asset will be at `templateAssets.logoAsset`.
 
-Every setting must have a default value (declared either via `defaultValue` on the block, or supplied as a fallback by your component). This is required because the platform applies your theme to guidelines that have never been configured — without a default, the component receives `undefined` and typically breaks.
+Settings are stored once per guideline and template (all document pages share the `documentPage` settings), and editors can **override them on a single document page or library page**. `useSettings` returns the values of the template being rendered with the page's overrides already applied. Settings are stored per theme, keyed by setting id: if a guideline switches to another theme and back, it finds its earlier values again.
+
+Every setting must have a default value **in your code**. A setting the editor never set is missing from `templateSettings` — even when the block declares a `defaultValue` — so merge your defaults under the stored values. This is required because the platform applies your theme to guidelines that have never been configured — without a fallback, the component receives `undefined` and typically breaks.
+
+The settings your theme accepts are also declared as a JSON Schema in `manifest.json` (`settingsSchema`), which Frontify uses to validate values in the editor and the GraphQL API. See `settings-schema.md`.
 
 See `settings-and-defaults.md` for the full setting block vocabulary.
 
@@ -151,17 +155,21 @@ See `settings-and-defaults.md` for the full setting block vocabulary.
 ```json
 {
   "appType": "theme",
-  "appId": "<ADD_YOUR_MARKETPLACE_APP_ID_HERE>"
+  "appId": "<ADD_YOUR_MARKETPLACE_APP_ID_HERE>",
+  "settingsSchema": { "$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "properties": { "cover": {}, "documentPage": {}, "library": {} } }
 }
 ```
 
-The `appId` comes from the Frontify Marketplace after you create a theme entry there. Until it's set, local dev may still work (via the "Local Theme Development" app), but deployment will fail. This is a common early-stage gotcha.
+- `appType: "theme"` is required. Without it, `serve` and `deploy` treat the project as a content block.
+- The `appId` comes from the Frontify Marketplace after you create a theme entry there. Until it's set, local dev may still work (via the "Local Theme Development" app), but deployment will fail. This is a common early-stage gotcha.
+- `settingsSchema` declares the settings each template accepts (see `settings-schema.md`). It's optional, but without it settings aren't validated and can't be changed through the GraphQL API.
+- No other fields (`title`, description, …) — name and description are edited in the Marketplace UI. The manifest is validated on the server before every deploy; `frontify-cli verify-manifest` runs that check on its own.
 
 ## Styling conventions
 
-Themes can use whatever styling approach you like — plain CSS, CSS Modules, Tailwind, styled-components. The official boilerplate uses Tailwind with a `th-` prefix. Whatever you choose, scope styles to the theme (wrap the root element in a theme-specific `id` or class) so you don't leak into the platform's own UI.
+Themes can use whatever styling approach you like — plain CSS, CSS Modules, Tailwind, styled-components. The official boilerplate uses Tailwind with a `th-` prefix. (The CLI's "CSS Modules only" change concerns scaffolding Content Blocks; the theme build has no CSS restriction.) Whatever you choose, scope styles to the theme (wrap the root element in a theme-specific `id` or class) so you don't leak into the platform's own UI.
 
-Frontify's own design system (Fondue) is **not** used inside the rendered theme. It *is* used when authoring setting sidebar UI, but that's hidden from you as a theme developer — you declare setting blocks by type and Frontify renders them using Fondue.
+Frontify's own design system (Fondue) is **not** used inside the rendered theme. It *is* used when authoring setting sidebar UI, but that's hidden from you as a theme developer — you declare setting blocks by type and Frontify renders them using Fondue. Using icons from `@frontify/fondue-icons` as the `icon` of a settings section is fine.
 
 ## Scripts
 
@@ -171,7 +179,7 @@ The canonical `package.json` scripts (taken from the boilerplate) are:
 {
   "scripts": {
     "serve": "frontify-cli serve --entryPath src/index.ts",
-    "deploy": "frontify-cli theme deploy --entryPath src/index.ts",
+    "deploy": "frontify-cli deploy --entryPath src/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "lint": "eslint ."
@@ -179,4 +187,6 @@ The canonical `package.json` scripts (taken from the boilerplate) are:
 }
 ```
 
-`serve` starts the local development server (default port 5600) that the "Local Theme Development" app in your guideline connects to. `deploy` uploads the built theme to the Marketplace under the `appId` in the manifest.
+`serve` starts the local development server (default port 5600) that the "Local Theme Development" app in your guideline connects to. `deploy` validates the manifest, type-checks, lints, builds and uploads the theme to the Marketplace under the `appId` in the manifest.
+
+The `theme serve` / `theme deploy` / `theme create` subcommands were removed in Frontify CLI 6.0.0. If an older project or tutorial uses them, replace them with `serve` and `deploy`. `npm run serve` uses the CLI version pinned in `package.json`; if something behaves oddly, try `npx @frontify/frontify-cli@latest serve`.

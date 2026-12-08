@@ -25,11 +25,12 @@ Every theme project needs a `manifest.json` at the root with:
 ```json
 {
   "appType": "theme",
-  "appId": "<marketplace-app-id>"
+  "appId": "<marketplace-app-id>",
+  "settingsSchema": { "...": "see V7" }
 }
 ```
 
-`appType: "theme"` is what tells Frontify to load the bundle as a theme (as opposed to a content block or a platform app). `appId` must be a real Marketplace App ID — the placeholder `<ADD_YOUR_MARKETPLACE_APP_ID_HERE>` will work for local dev via "Local Theme Development" but **deployment will fail**.
+`appType: "theme"` is what tells Frontify to load the bundle as a theme (as opposed to a content block or a platform app); without it the CLI treats the project as a content block. `appId` must be a real Marketplace App ID — the placeholder `<ADD_YOUR_MARKETPLACE_APP_ID_HERE>` will work for local dev via "Local Theme Development" but **deployment will fail**. `settingsSchema` is optional but recommended (V7). No other fields are allowed; the manifest is validated on the server before every deploy (`frontify-cli verify-manifest` runs the check alone).
 
 ### V2. All three template types must be exported with a `default` variant
 
@@ -60,15 +61,26 @@ The platform-provided `Content` component is the only way guideline content (sec
 
 Unconditional rendering will throw when Footer is null.
 
-### V5. Every theme setting must declare a default value
+### V5. Every theme setting must have a default value — applied in code
 
 Themes are applied to guidelines that have never been configured. Without a default, the component receives `undefined` at render time and most layouts break. This is a platform-level rule, not just a style preference — the official documentation lists it alongside baseline compliance as a hard rule.
 
-Provide defaults either via `defaultValue` on the setting block, or through a defaults module you merge into `templateSettings` in the component.
+A setting the editor never set is **missing** from `templateSettings`, even if its block declares a `defaultValue`. So the component must always fall back to a default: keep defaults in a module (`defaults.ts`), use them as `defaultValue` on the blocks, and merge them under `templateSettings` wherever settings are read.
 
 ### V6. Do not mutate `context` values
 
 Context is read-only by contract. It's enforced at the type level (values come back as `Readonly<T>`), but also a rule at the behavioral level: attempting to modify returned navigation items, settings, or template context will not sync back to the platform and will desync your UI from platform state.
+
+### V7. Keep the manifest `settingsSchema` in sync with the settings
+
+Themes declare the settings each template accepts as a JSON Schema (draft 2020-12) in `manifest.json` → `settingsSchema`. Frontify validates every value against it in the editor and in the GraphQL API, and the API only accepts updates for templates the schema declares. Consequences:
+
+- Every setting id in `settings.tsx` needs a property in the template's schema (and vice versa). With `unevaluatedProperties: false`, an undeclared id is rejected.
+- Don't reuse platform setting ids (content area, sections, footer, navigation colors, library grid/search …) — platform settings take precedence.
+- Don't make theme settings `required`; stored settings are sparse (V5).
+- Only reference root `$defs`; no `$id`, `$dynamicRef`, `$recursiveRef`, no constraints on all keys (`propertyNames`, `minProperties`, `maxProperties`), or Frontify can't combine your schema with the platform's.
+
+Full details: [`settings-schema.md`](settings-schema.md).
 
 ## Baseline rules
 
@@ -103,6 +115,9 @@ These are not required at the SDK level, but their absence meaningfully degrades
 - **Collection cards** — displays collection content and sharing status
 - **Asset cards** — displays asset content and sharing status
 - **Content area** — the structure where editors add sections and blocks (delivered via the `<Content />` prop)
+- **Footer** — the built-in, editor-configurable footer (delivered via the `Footer` prop)
+
+Do not remove or alter the theme-agnostic settings and behaviours — in particular the global search behaviour and the global search modal UI. Open search with the `openSearchDialog` command; don't build a replacement search UI. Removing or replacing them causes UX issues and breaks ecosystem compatibility.
 
 Designers can **expand** beyond this baseline freely — add custom components, animations, unique layouts. They should **not remove** baseline items without understanding the downstream UX cost.
 
@@ -110,7 +125,7 @@ Designers can **expand** beyond this baseline freely — add custom components, 
 
 Fondue is the internal design system Frontify uses. It is **not** used when building theme-specific components — the whole point of a custom theme is to apply your brand, which Fondue would fight. However, Fondue **is** used when the platform renders the settings sidebar controls you declare via `defineSettings` — that's handled behind the scenes and ensures consistent editor UX across themes.
 
-Practical implication: don't try to import Fondue components into your theme layout. Use your own UI primitives.
+Practical implication: don't try to import Fondue components into your theme layout. Use your own UI primitives. Using icons from `@frontify/fondue-icons` as the `icon` of a settings section is fine — that's sidebar UI, not theme layout.
 
 ### B4. Every baseline setting must have a default value
 
@@ -168,8 +183,15 @@ If a customer wants restructured navigation, the right answer is: raise it with 
 
 Theme settings are the single source of truth. Values set at the theme level cascade down to all components and pages. For example: setting the background color to white in color scheme settings means all new pages default to white unless explicitly changed at a lower level.
 
+Concretely, theme settings are stored:
+
+- **per guideline and template** — all document pages share the `documentPage` settings, all library pages the `library` settings;
+- **with per-page overrides** — editors can override settings on a single document page or library page; a setting the page doesn't override falls back to the guideline's value. `useSettings` returns the resolved values (overrides applied);
+- **per theme** — keyed by setting id, so switching a guideline to another theme and back restores the earlier values.
+
 Consequences:
 - Design settings with cascading in mind — what's the sensible theme-wide default, and what should override it per-page?
+- Don't cache settings per template in your own state; the values can differ from page to page.
 - Don't try to build cross-page settings access in your theme code (not supported anyway, per limitation L4).
 
 ### D5. Color scheme values persist across theme changes
@@ -277,7 +299,7 @@ See D1. Adding custom node types, reordering beyond the hierarchy, or inventing 
 
 ### L8. Mobile layouts should be hardcoded for now
 
-The platform does not yet expose flexible mobile responsiveness primitives for themes. The documentation explicitly recommends designing desktop-first and hardcoding mobile views. Don't build an elaborate responsive system expecting future platform support without checking first.
+The platform does not yet expose flexible mobile responsiveness primitives for themes. The documentation explicitly recommends designing desktop-first and hardcoding mobile views (fixed behaviour for desktop and mobile breakpoints). Exposing responsiveness options as settings (e.g. font-size scaling, padding adjustments) is possible but used less often. Pick one strategy and don't mix them randomly. Don't build an elaborate responsive system expecting future platform support without checking first.
 
 ## Release & staging rules
 
@@ -290,7 +312,7 @@ When deploying via an authentication token (e.g. CI/CD), the token must have the
 - `blocks:read`
 - `blocks:write`
 
-Generate at `https://<your-domain>/api/oauth-access-token/show`. Tokens without these scopes will fail deployment with an authentication error.
+Generate at `https://<your-domain>/oauth-access-token`. Tokens without these scopes will fail deployment with an authentication error.
 
 ### R2. Staging requires a separate Marketplace App ID
 
@@ -305,12 +327,14 @@ This means your deployment pipeline needs to know which App ID to stamp into `ma
 
 ### R3. Marketplace publishing is a separate step from deployment
 
-`frontify-cli deploy` uploads the theme to the instance and makes it available there. To list the theme on the Marketplace (so other customers can discover and install it), you still need to:
+`frontify-cli deploy` uploads the theme to the instance and makes it available there. Publishing is a separate step, either in the UI:
 
 1. Open the Marketplace.
 2. Find your theme.
 3. Enter edit mode.
 4. Click **Publish**.
+
+or from the CLI: `npx @frontify/frontify-cli@latest publish --release-notes="…"` (release notes are required; `--availability` defaults to `PRIVATE`, `COMMUNITY` makes it public after Frontify's review).
 
 This is a conscious distinction — deploy = available to your instance, publish = available to the Marketplace catalog.
 
@@ -335,6 +359,8 @@ Non-binding but strong defaults. Deviate only with clear reason.
 
 The official guidance from Frontify: *"Stick to the baseline, expand thoughtfully beyond baseline requirements, and always define default values. If unsure, use the Classic theme as your reference point and build upward."*
 
+Designers can start from the [Themes Design Kit (Figma)](https://www.figma.com/design/1WWrIdJkpAXKC9iAg8kzWX/Themes-design-kit-v3.0), which the *Designing a Theme* guide in the developer docs complements.
+
 Classic is the reference implementation. When you're unsure whether a decision is on-platform or off-platform, check what Classic does and ask whether your deviation is principled or accidental.
 
 ### P2. Decide customizability early
@@ -355,7 +381,7 @@ If a theme is generalizable beyond your own brand (a template for a category of 
 
 ### P5. Match the sample code's conventions
 
-The Frontify boilerplate and Muse themes embody opinions — small focused helper files, `th-` Tailwind prefix, React function components, `/* (c) Copyright Frontify Ltd., all rights reserved. */` headers, Vitest for tests. Deviating is allowed; doing so for no reason makes your code harder for other Frontify theme developers to read. Match unless you have a reason.
+The Frontify boilerplate and Muse themes embody opinions — small focused helper files, Tailwind (the boilerplate and Classic prefix classes with `th-`; Muse uses no prefix), React function components, `/* (c) Copyright Frontify Ltd., all rights reserved. */` headers, Vitest for tests. Deviating is allowed; doing so for no reason makes your code harder for other Frontify theme developers to read. Match unless you have a reason.
 
 ### P6. Know which features require theme-specific custom components
 

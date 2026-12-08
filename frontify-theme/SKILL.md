@@ -10,9 +10,10 @@ description: >
   @frontify/app-bridge-theme, @frontify/guideline-themes, theme deploy, the
   Boilerplate or Muse themes, or is in a theme project (manifest.json with
   appType: "theme"). Also use for template types (cover, documentPage, library),
-  setting blocks, theme navigation, the built-in Content and Footer components,
-  and rule questions like "is X allowed" or "can I remove the footer". Prefer
-  over generic React guidance: the theme runtime has specific conventions.
+  setting blocks, the manifest settingsSchema, theme navigation, the built-in
+  Content and Footer components, and rule questions like "is X allowed" or
+  "can I remove the footer". Prefer over generic React guidance: the theme
+  runtime has specific conventions.
 compatibility: Designed for Claude Code and similar agentic development tools.
 metadata:
   author: Frontify
@@ -67,7 +68,8 @@ upstream concerns this skill assumes are handled:
 
 - **Brand SDK prerequisites** — Node ≥ 22.14, React Developer Tools, Frontify
   account / sandbox, WSL 2 on Windows.
-- **Frontify CLI install** — install with `npm install -g @frontify/frontify-cli`.
+- **Frontify CLI** — run it with `npx @frontify/frontify-cli@latest <command>`
+  (always the newest version). A global install also works but goes stale.
 - **Build validation** — run `npx tsc --noEmit` and `npx eslint src` during
   iteration and before deployment.
 - **Shared resource map** — when to load `frontify-graphql`, `frontify-deployment`. (Note: `frontify-fondue` is **not**
@@ -100,7 +102,10 @@ action differs sharply between them:
    [`references/app-bridge-api.md`](references/app-bridge-api.md) for what's
    available on `appBridge`, then
    [`references/settings-and-defaults.md`](references/settings-and-defaults.md)
-   if settings are involved. Grab ready-to-paste patterns from
+   if settings are involved, plus
+   [`references/settings-schema.md`](references/settings-schema.md) whenever a
+   setting is added, renamed or removed (the manifest schema must follow). Grab
+   ready-to-paste patterns from
    [`references/boilerplate-snippets.md`](references/boilerplate-snippets.md).
    If the change touches navigation, content ownership, or anything the
    platform might constrain, cross-check against
@@ -179,7 +184,10 @@ boilerplate-theme/
 │   └── helpers/               # small focused utility functions
 ```
 
-Rename the folder and update `package.json` `name`. Keep the
+Rename the folder and update `package.json` `name`. Create the theme in the
+Marketplace (see [Marketplace deployment](#marketplace-deployment)) and put its
+App ID into `manifest.json` right away, replacing
+`<ADD_YOUR_MARKETPLACE_APP_ID_HERE>`. Keep the
 `/* (c) Copyright Frontify Ltd., all rights reserved. */` headers if you
 build on Frontify code, or replace them with the user's own.
 
@@ -237,22 +245,30 @@ that first. The theme-specific parts are below.
 - [ ] A theme entry exists in the Marketplace (created by the user in the
       UI) and its **Marketplace App ID** (also called Theme ID) is copied
       from the theme details page.
-- [ ] `manifest.json` has that real id. The manifest accepts only `appType`
-      and `appId` — **no `title`** or other metadata. Name and description
-      are edited in the Marketplace UI.
+- [ ] `manifest.json` has that real id. A theme manifest holds `appType`,
+      `appId` and, optionally but recommended, `settingsSchema` — **no
+      `title`** or other metadata. Name and description are edited in the
+      Marketplace UI.
 
       ```json
       {
         "appType": "theme",
-        "appId": "{YOUR_MARKETPLACE_APP_ID}"
+        "appId": "{YOUR_MARKETPLACE_APP_ID}",
+        "settingsSchema": { "$schema": "https://json-schema.org/draft/2020-12/schema", "...": "..." }
       }
       ```
+
+- [ ] `settingsSchema` matches the setting ids in `settings.tsx` — see
+      [`references/settings-schema.md`](references/settings-schema.md). The
+      manifest is validated on the server before every deploy.
 
 - [ ] No `<…>` placeholder such as `<ADD_YOUR_MARKETPLACE_APP_ID_HERE>`
       remains in `manifest.json`.
 - [ ] The entry file is `src/index.ts`, or `--entryPath` is passed to
       `deploy` (and `serve`) when it is `src/index.tsx`.
-- [ ] `npx tsc --noEmit` and `npx eslint src` are clean.
+- [ ] `npx tsc --noEmit` and `npx eslint src` are clean. `deploy` runs both
+      itself and aborts on errors (`--noVerify` skips them; ESLint is skipped
+      when the project has no ESLint config).
 - [ ] **The local dev server is stopped.** `frontify-cli login` does not work
       while `npm run serve` is running (true for every extension type, see
       the deployment skill). Stop the server, log in, then restart it
@@ -267,7 +283,21 @@ npx @frontify/frontify-cli@latest deploy
 
 `login` opens a browser OAuth flow. For CI, or when the user prefers a
 token, pass `--instance` and `--token` on `deploy` instead; the token needs
-the scopes `basic:read`, `blocks:read` and `blocks:write`. See
+the scopes `basic:read`, `blocks:read` and `blocks:write` (generate it at
+`https://{YOUR_DOMAIN}/oauth-access-token`).
+
+Useful `deploy` options:
+
+| Option | Effect |
+|---|---|
+| `--entryPath` | Entry file (default `src/index.ts`) |
+| `--dryRun` | Validate the manifest, type-check, lint and build without uploading |
+| `--noVerify` | Skip type-checking and linting |
+| `--open` | Open the Marketplace page after deploying |
+| `--outDir` | Build output directory (default `dist`) |
+
+`npx @frontify/frontify-cli@latest verify-manifest` checks only the manifest
+against the Marketplace (accepts `--instance` and `--token`). See
 [`../frontify-deployment/SKILL.md`](../frontify-deployment/SKILL.md) for how
 to generate the token and keep it out of history and logs.
 
@@ -281,9 +311,18 @@ production id once validated.
 
 ### Publish to the Marketplace (user-discretion)
 
-Publishing lists the theme for other Frontify customers, so do it only when
-the user asks. In the Marketplace on the instance: find the theme → enter
-edit mode → **Publish**.
+Publishing makes a deployed version available, so do it only when the user
+asks. Either in the Marketplace on the instance (find the theme → enter edit
+mode → **Publish**), or from the CLI:
+
+```bash
+npx @frontify/frontify-cli@latest publish --release-notes="Initial release"
+```
+
+Release notes are required. `--availability` defaults to `PRIVATE`;
+`COMMUNITY` lists the theme for other Frontify customers and goes through
+Frontify's review — only pass it when the user explicitly wants a public
+listing. `--instance` and `--token` work as for `deploy`.
 
 ### Install and select the theme
 
@@ -323,10 +362,20 @@ code. For the full, authoritative list of rules, see
   `useDocumentNavigation(appBridge, document)` hook does this for you —
   prefer it over manual hydration. *(Rule D7.)*
 
-- **Every setting needs a `defaultValue`.** Themes can be applied to a
-  guideline that has never been configured. Without defaults, components
-  receive `undefined` and typically break layout. The platform docs call
-  this out as a rule, not a suggestion. *(Rule V5.)*
+- **Every setting needs a default — in code, not only on the block.** A
+  setting the editor never set is *missing* from `templateSettings`, even if
+  the block has a `defaultValue`. Keep defaults in `defaults.ts`, use them as
+  the block's `defaultValue`, and merge them under `templateSettings` in the
+  component. Without that, components receive `undefined` and typically
+  break layout. *(Rule V5.)*
+
+- **Settings can be overridden per page.** Editors can override theme
+  settings on a single document page or library page; `useSettings` already
+  returns the resolved values. Don't cache settings per template. *(Rule D4.)*
+
+- **Keep `settingsSchema` in sync with `settings.tsx`.** Every setting id
+  needs a schema property, and platform setting ids (`contentArea*`, footer,
+  …) must not be reused. *(Rule V7, `references/settings-schema.md`.)*
 
 - **The navigation tree is theme-agnostic.** You cannot restructure it, add
   custom node types, or reorder groupings from the theme. Design around
@@ -340,8 +389,9 @@ code. For the full, authoritative list of rules, see
 - **Fondue is not used inside a rendered theme.** Frontify's design system
   is used by the platform when rendering the settings sidebar (you don't
   control that), but **not** for theme-specific components — your theme
-  expresses your brand instead. Don't import Fondue into theme layout code.
-  *(Rule B3.)*
+  expresses your brand instead. Don't import Fondue components into theme
+  layout code. Icons from `@frontify/fondue-icons` as settings-section
+  `icon`s are fine. *(Rule B3.)*
 
 ---
 
@@ -357,6 +407,9 @@ A handful of tone/style defaults that match Frontify's own samples:
   `/* (c) Copyright Frontify Ltd., all rights reserved. */` appears in the
   official samples — include it at the top of new files in an existing
   Frontify project unless the user has their own convention.
+- Any CSS approach works for themes (Tailwind, CSS Modules, plain CSS). The
+  CLI's "CSS Modules only" change applies to scaffolding Content Blocks, not
+  to themes.
 - When the user has an existing theme, **match their existing patterns**
   (CSS approach, file structure, naming) rather than imposing the
   boilerplate's style. Read a few of their files first.
@@ -391,10 +444,15 @@ Load these as the situation calls for — don't read all of them upfront:
   React hook, with signatures and common usage patterns. Read this whenever
   the user needs to read from or interact with the platform.
 - [`references/settings-and-defaults.md`](references/settings-and-defaults.md)
-  — `defineSettings`, setting block types, defaults, `templateSettings` /
-  `templateAssets`, how settings flow from sidebar → `useSettings` →
-  component. Read this whenever the user is adding, changing, or debugging a
-  configurable setting.
+  — `defineSettings`, the `SettingsSection[]` structure, setting block types,
+  defaults, page overrides, `templateSettings` / `templateAssets`, how
+  settings flow from sidebar → `useSettings` → component. Read this whenever
+  the user is adding, changing, or debugging a configurable setting.
+- [`references/settings-schema.md`](references/settings-schema.md) — The
+  `settingsSchema` in `manifest.json`: JSON Schema per template, platform
+  setting ids to avoid, how Frontify combines schemas, keeping it in sync,
+  pre-deploy checklist. Read this whenever settings change or a value is
+  rejected in the editor or the API.
 - [`references/platform-rules.md`](references/platform-rules.md) — The
   authoritative list of platform rules, baseline requirements, Frontify
   domain model, feature-gating rules, hard limitations, and release/staging
@@ -433,6 +491,15 @@ matching shared-resource skill:
   external tooling that talks to Frontify from outside the AppBridge sandbox
   (CI scripts, backend services) →
   [`../frontify-auth-integration/SKILL.md`](../frontify-auth-integration/SKILL.md).
+- **Reading or changing a guideline's theme settings from outside the
+  theme** (scripts, migrations, bulk updates of settings or page overrides)
+  → [`../frontify-graphql/SKILL.md`](../frontify-graphql/SKILL.md). The
+  GraphQL API (beta, needs the beta header) exposes `theme { settings,
+  settingsSchema }` on guidelines, `settingsOverrides` / `resolvedSettings`
+  on pages, and mutations such as `updateGuidelineThemeSettings`,
+  `updateGuidelineDocumentPageThemeSettings` and
+  `removeGuidelineDocumentPageThemeSettingsOverrides`. Updates are only
+  accepted for templates the theme's `settingsSchema` declares.
 - **Back to the orchestrator** if the user pivots to a different extension
   type (Custom Block, App) or wants planning help →
   [`../build-for-frontify/SKILL.md`](../build-for-frontify/SKILL.md).
@@ -440,8 +507,10 @@ matching shared-resource skill:
 Skills that **do not apply** inside a theme — call this out if the user
 expects them:
 
-- The **Frontify GraphQL API** is not reachable from a theme. Themes are
-  sandboxed; the only interface is `AppBridgeTheme`. If the user wants data
-  the bridge does not expose, that's a feature request, not a code change.
+- The **Frontify GraphQL API** is not reachable from inside a running
+  theme. Themes are sandboxed; the only interface is `AppBridgeTheme` (which
+  has no `api()` method). If the user wants data the bridge does not
+  expose, that's a feature request, not a code change. External tooling can
+  still manage theme settings via GraphQL (see above).
 - **Fondue** is not used inside the rendered theme (Rule B3). The platform
   uses Fondue when rendering your declared settings sidebar; you do not.

@@ -18,7 +18,7 @@ Dev mode isn't enabled on the account. Ask in the Frontify Friends Slack communi
 
 ## Symptom: `frontify-cli` command not found
 
-The CLI isn't installed globally. Use `npx @frontify/frontify-cli@latest <command>` or the scripts in `package.json`.
+The CLI isn't installed globally. Use `npx @frontify/frontify-cli@latest <command>` (recommended, always the newest version) or the scripts in `package.json`. Note that `npm run serve` uses the CLI version pinned in `package.json`; if something behaves unexpectedly, retry with `npx @frontify/frontify-cli@latest serve`.
 
 ## Symptom: Local dev server starts but the guideline doesn't connect
 
@@ -68,11 +68,28 @@ The CLI isn't installed globally. Use `npx @frontify/frontify-cli@latest <comman
 
 **Likely causes:**
 
-- No `defaultValue` on the setting block. The value is `undefined` until the editor explicitly sets it, which they may never do.
+- No fallback in code. A setting the editor never set is missing from `templateSettings` — even if the block has a `defaultValue`. Merge your defaults under `templateSettings` (Rule V5).
 - `id` mismatch between the block definition and the key in `templateSettings`. Search the codebase for the id — if it appears in exactly one place, you have a typo somewhere.
 - Setting is an asset input but you're reading from `templateSettings` instead of `templateAssets`. Asset inputs always land in `templateAssets`.
 - The generic on `useSettings` is missing or wrong, so TypeScript isn't catching the typo: `useSettings<MyTemplateSettings>(appBridge)`.
 - Setting is defined for a different template. `cover` template settings don't leak into `documentPage` settings unless you explicitly share the structure.
+
+## Symptom: A setting value is rejected or doesn't save (editor or GraphQL API)
+
+**Likely causes:**
+
+- The manifest `settingsSchema` doesn't declare the setting id for that template, and the template has `unevaluatedProperties: false`. Add the property (and redeploy — the CLI uploads the manifest as it is).
+- The value doesn't match the schema — e.g. an `enum` missing a new choice, a `pattern` stricter than the block's `rules`, or a clearable color that isn't nullable.
+- Through the GraphQL API: the theme declares no schema for that template — API updates are only accepted for templates in `settingsSchema`. The error names every rejected setting and why.
+- The id collides with a platform setting id; the platform's definition wins.
+
+See [`settings-schema.md`](settings-schema.md).
+
+## Symptom: A setting has a different value on one page
+
+**Likely cause:**
+
+- The page has an override. Editors can override theme settings per document page or library page, and `useSettings` returns the resolved value. This is expected behaviour, not a bug.
 
 ## Symptom: Setting values are stale and don't update when edited
 
@@ -109,7 +126,8 @@ The CLI isn't installed globally. Use `npx @frontify/frontify-cli@latest <comman
 **Likely causes:**
 
 - Version mismatch between `@frontify/app-bridge-theme` and `@frontify/guideline-themes`. The `AppBridgeTheme` interface is generic-threaded through setting block types, so mismatched versions cause unhelpful errors. Check `package.json` for both, bump to compatible versions.
-- Missing peer dependency — older boilerplates expected React 18; moving to React 19 may require SDK bumps.
+- React version — `@frontify/app-bridge-theme` declares `react ^18` as its peer dependency, and Frontify's own themes use React 18. The CLI (6.x) can build React 19 themes, but stay on React 18 unless the user has a reason and has checked the peer dependencies.
+- Settings structure typed as the old record form (`{ logo: [...] }`) mixed with the new `SettingsSection[]` array — pick one per structure; prefer the array.
 - Type-only imports missing the `type` keyword — less about correctness, more about build-step gotchas in projects with strict isolatedModules.
 
 ## Symptom: The AI Brand Assistant button does nothing
@@ -133,7 +151,9 @@ The CLI isn't installed globally. Use `npx @frontify/frontify-cli@latest <comman
 - Auth token is missing required scopes. The deploy flow needs `basic:read`, `blocks:read`, and `blocks:write`.
 - You're deploying against the wrong instance (`--instance` flag mismatch with the instance where the app id lives).
 - `frontify-cli login` hangs or fails because the local dev server is still running (applies to all extension types, not just themes). Stop `npm run serve`, log in, then deploy (restart the server afterwards if needed).
-- `deploy` rejects `manifest.json` because of extra fields. The theme manifest only accepts `appType` and `appId`; remove `title` and anything else.
+- `deploy` rejects `manifest.json`. A theme manifest accepts `appType`, `appId` and `settingsSchema`; remove `title` and anything else. A `settingsSchema` that isn't valid JSON Schema draft 2020-12 also fails validation. Run `npx @frontify/frontify-cli@latest verify-manifest` to see the server's error without deploying.
+- `deploy` stops on TypeScript or ESLint errors — it runs `tsc --noEmit` and `eslint src` before building. Fix them (or, only for a deliberate exception, pass `--noVerify`).
+- The script uses `frontify-cli theme deploy` / `theme serve`. These subcommands were removed in CLI 6.0.0; use `deploy` / `serve`.
 
 ## Symptom: Deploy succeeds but changes don't show up in the guideline
 

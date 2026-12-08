@@ -17,12 +17,16 @@ The complete surface of the `AppBridgeTheme` object — every context key, state
 
 ```typescript
 interface AppBridgeTheme {
-    context<K>(key?: K): { get(); subscribe(cb); };
-    state<K>(key?: K): { get(); set(value); subscribe(cb); };
+    context<K>(key?: K): { get(); subscribe(cb: (next, prev) => void): EventUnsubscribeFunction; };
+    state<K>(key?: K): { get(); set(value); subscribe(cb: (next, prev) => void): EventUnsubscribeFunction; };
     dispatch<CommandName>(command): Promise<void>;
     subscribe<EventName>(eventName, callback): EventUnsubscribeFunction;
+    /** @deprecated — don't use in new code. */
+    searchInGuideline(query: string, order?: 'relevance' | 'newest' | 'oldest'): Promise<GuidelineSearchResult[]>;
 }
 ```
+
+**There is no `api()` method on `AppBridgeTheme`.** The generic Brand SDK docs list "API access" (`appBridge.api(...)`) as an AppBridge concept, but that exists only on the block and app bridges. Themes have no asset, color-palette, or other data getters — only context, state, commands and events. For global search, dispatch `openSearchDialog()` instead of calling the deprecated `searchInGuideline`.
 
 - `context(key)` — read-only platform state (language, navigation, isEditing, etc.). Can't be mutated.
 - `state(key)` — read-write theme-owned state (only `scrollTopOffset` right now). Mutable with `.set()`.
@@ -39,7 +43,7 @@ All context keys are accessed via `appBridge.context(key).get()` or the correspo
 | `portalId` | `number` | — | The guideline's portal id. |
 | `portalNavigation` | `PortalNavigationItem[] \| null` | `usePortalNavigation(appBridge)` | Top-level nav: cover page, document groups, documents, libraries, external links. |
 | `documentNavigation` | `Record<number, DocumentChildNavigationItem[] \| undefined>` | `useDocumentNavigation(appBridge, document)` | **Lazy** — must be hydrated first. Prefer the hook. |
-| `currentLanguage` | `string` (e.g. `"EN"`) | `useCurrentLanguage(appBridge)` | ISO code of the active language. |
+| `currentLanguage` | `string` | `useCurrentLanguage(appBridge)` | Locale of the active language; compare it with `Language.locale`. |
 | `defaultLanguage` | `string` | `useDefaultLanguage(appBridge)` | The guideline's default language. |
 | `enabledFeatures` | `string[]` | `useEnabledFeatures(appBridge)` | e.g. `['AI_BRAND_ASSISTANT', 'PLATFORM_APPS']`. Check before rendering feature triggers. |
 | `isEditing` | `boolean` | `useIsEditing(appBridge)` | True when the guideline is in edit mode. |
@@ -126,7 +130,7 @@ import {
 } from '@frontify/app-bridge-theme';
 ```
 
-All hooks take `appBridge` as their first argument. `useDocumentNavigation` additionally takes a `DocumentNavigationItem` (it hydrates that document's navigation for you).
+All hooks take `appBridge` as their first argument. `useDocumentNavigation` additionally takes a `DocumentNavigationItem` **or** a `Document` (e.g. `templateContext.document`) and hydrates that document's navigation for you.
 
 ### `useSettings` generic
 
@@ -178,6 +182,8 @@ const currentLanguage = useSyncExternalStore(
 const currentLanguage = useCurrentLanguage(appBridge);
 ```
 
+The `subscribe` callback receives the new and the previous value: `(next, prev) => void`.
+
 Use the convenience hook when one exists. For context keys without a convenience hook (`brandPortalLink`, `isPublicLink`, `isAuthenticated`, etc.), fall back to `useSyncExternalStore`.
 
 ## Events (advanced)
@@ -209,9 +215,11 @@ The navigation items and page objects have a consistent pattern: fields are acce
 
 - `CoverPageNavigationItem` (`type: 'cover-page'`)
 - `DocumentGroupNavigationItem` (`type: 'document-group'`) — has `.children()`
-- `DocumentNavigationItem` (`type: 'document'`)
+- `DocumentNavigationItem` (`type: 'document'`) — also has `.parentId()` (the document group, or `null`) and `.hasVisiblePages()` (use it to skip documents with nothing to show)
 - `DocumentLibraryNavigationItem` (`type: 'document-library'`)
 - `DocumentLinkNavigationItem` (`type: 'document-link'`) — external link, has `.displayMode()`, `.iconPosition()`, `.customIconUrl()`, `.shouldOpenInNewTab()`
+
+`displayMode()` returns a `LinkSettingsDisplay` (`ICON_TEXT`, `ICON`, `TEXT`) and `iconPosition()` a `LinkSettingsIconPosition` (`LEFT`, `RIGHT`), both exported from `@frontify/app-bridge-theme`. Render links according to these editor choices.
 
 Always narrow on `.type` before accessing variant-specific fields.
 
@@ -219,9 +227,9 @@ Always narrow on `.type` before accessing variant-specific fields.
 
 The inside of a document (returned by `useDocumentNavigation`):
 
-- `PageCategoryNavigationItem` (`type: 'page-category'`) — has `.children()` returning pages/links
+- `PageCategoryNavigationItem` (`type: 'page-category'`) — has `.children()` returning pages/links and `.url(language?)`
 - `DocumentPageNavigationItem` (`type: 'document-page'`) — has `.headings()` returning `DocumentPageHeadingNavigationItem[]`
-- `DocumentPageLinkNavigationItem` (`type: 'document-page-link'`) — external link from within a document
+- `DocumentPageLinkNavigationItem` (`type: 'document-page-link'`) — external link from within a document; has the same `.displayMode()`, `.iconPosition()`, `.customIconUrl()`, `.shouldOpenInNewTab()` as `DocumentLinkNavigationItem`
 
 ### `DocumentPage` (on `templateContext` when `type === 'documentPage'`)
 
@@ -235,11 +243,14 @@ In addition to the common methods:
 ### `Language`
 
 ```typescript
-interface Language {
-    isoCode: string;   // "EN", "DE", ...
-    name: string;      // "English", "Deutsch", ...
-    // additional metadata
-}
+type Language = {
+    locale: string;     // use this for URLs, comparisons and `lang` attributes
+    name: string;       // "English", "Deutsch", ...
+    isDefault: boolean;
+    isDraft: boolean;
+    /** @deprecated since 1.3.0 — use `locale` */
+    isoCode: string;
+};
 ```
 
 ## Things the theme cannot do
@@ -252,5 +263,6 @@ Coming up often enough to call out explicitly:
 - **Access settings from other pages or templates** — cross-page settings reads aren't supported.
 - **Customize library document UI elements** — not supported.
 - **Translate setting labels** — the settings sidebar labels are not localizable.
+- **Call Frontify APIs** — there is no `appBridge.api()` for themes, and the GraphQL API isn't reachable from the theme runtime.
 
 When a user asks for one of these, explain the limitation and direct them to the Frontify Slack community for feature requests.

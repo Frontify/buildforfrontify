@@ -261,7 +261,7 @@ export const Sidebar = ({ appBridge, document }: SidebarProps) => {
 
 ## Language switcher
 
-Builds a URL for each language by asking the current navigation item for its `url(isoCode)`.
+Builds a URL for each language by asking the current navigation item for its `url(locale)`. Use `Language.locale` — `isoCode` is deprecated since `@frontify/app-bridge-theme` 1.3.0.
 
 ```tsx
 // src/components/LanguageSwitch.tsx
@@ -288,10 +288,11 @@ export const LanguageSwitch = ({
     return (
         <ul>
             {languages.map((language) => (
-                <li key={language.isoCode}>
+                <li key={language.locale}>
                     <a
-                        href={navItem.url(language.isoCode)}
-                        aria-current={language.isoCode === current ? 'true' : undefined}
+                        href={navItem.url(language.locale)}
+                        lang={language.locale}
+                        aria-current={language.locale === current ? 'true' : undefined}
                     >
                         {language.name}
                     </a>
@@ -531,9 +532,9 @@ const logoSettings: SettingBlock[] = [
     },
 ];
 
-export const settingsStructure: ThemeSettingsStructureExport = {
-    logo: logoSettings,
-};
+export const settingsStructure: ThemeSettingsStructureExport = [
+    { id: 'logo', label: 'Logo', blocks: logoSettings },
+];
 ```
 
 ## Typed settings shape + defaults
@@ -611,3 +612,35 @@ export const getValueOrDefault = <T>({ value, defaultValue }: ValueOrDefaultArgs
 ```
 
 Then compose setting derivations on top, as in the Logo example — this isolates "where does this value come from" logic into a place that's easy to test.
+
+## Testing components that use the AppBridge
+
+Mock the hooks you need and keep everything else real, then pass a minimal stub as `appBridge`. Assert on dispatched commands rather than on navigation side effects:
+
+```tsx
+// src/components/PageLink.spec.tsx
+import { type AppBridgeTheme, navigate } from '@frontify/app-bridge-theme';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { PageLink } from './PageLink';
+
+vi.mock('@frontify/app-bridge-theme', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@frontify/app-bridge-theme')>()),
+    useCurrentLanguage: vi.fn(() => 'en'),
+    useIsEditing: vi.fn(() => false),
+}));
+
+const dispatch = vi.fn();
+const appBridge = { dispatch } as unknown as AppBridgeTheme;
+
+describe('PageLink', () => {
+    it('navigates in-app on a primary click', () => {
+        render(<PageLink appBridge={appBridge} url="/r/abc123" title="Colors" />);
+        fireEvent.click(screen.getByText('Colors'));
+        expect(dispatch).toHaveBeenCalledWith(navigate('/r/abc123'));
+    });
+});
+```
+
+For feature-gated UI, mock `useEnabledFeatures` once with and once without the flag (Rule F5). Use `happy-dom` (or `jsdom`) as the Vitest environment and `@testing-library/jest-dom/vitest` in the setup file.
